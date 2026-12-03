@@ -63,10 +63,17 @@ class OtomatisPotongAdminTabungan
             return;
         }
 
-        // 2. Cek database apakah tahun ini sudah pernah diproses sebelumnya (termasuk format lama KTB)
-        if ((new ProsesAdminTabungan(tahun: $tahun))->sudahDiprosesTahunIni($tahun)) {
-            $sisaDetik = max(3600, (int) (strtotime(($tahun + 1).'-01-01 00:00:00') - time()));
-            Cache::put($cacheKey, true, $sisaDetik);
+        $job = new ProsesAdminTabungan(user_id: $userId, tahun: $tahun, force: false);
+        $eligibleNow = $job->getEligibleLembagaIds($tahun, false);
+
+        // 2. Jika belum ada lembaga yang memenuhi syarat & jadwal bulan eksekusi saat ini
+        if (empty($eligibleNow)) {
+            $eligibleLaterInYear = $job->getEligibleLembagaIds($tahun, true);
+            $ttl = empty($eligibleLaterInYear)
+                ? max(3600, (int) (strtotime(($tahun + 1).'-01-01 00:00:00') - time()))
+                : max(3600, (int) (strtotime(date('Y-m-01 00:00:00', strtotime('+1 month'))) - time()));
+
+            Cache::put($cacheKey, true, $ttl);
 
             return;
         }
@@ -77,10 +84,6 @@ class OtomatisPotongAdminTabungan
         Log::info("OtomatisPotongAdminTabungan: Memicu pemotongan administrasi tabungan tahun {$tahun} melalui lazy web trigger (User: {$userId}).");
 
         // 4. Eksekusi job SETELAH response dikirim ke browser (admin tidak akan merasakan lag)
-        dispatch(new ProsesAdminTabungan(
-            user_id: $userId,
-            tahun: $tahun,
-            force: false
-        ))->afterResponse();
+        dispatch($job)->afterResponse();
     }
 }

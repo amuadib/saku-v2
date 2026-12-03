@@ -1,10 +1,15 @@
 <div>
     <x-slot name="header">
-        <div class="flex justify-between items-center">
+        <div class="flex justify-between items-center flex-wrap gap-3">
             <h2 class="font-semibold text-xl text-zinc-800 dark:text-zinc-100 leading-tight">
                 Data Tabungan
             </h2>
-            <flux:button variant="primary" href="{{ route('admin.tabungan.create') }}" wire:navigate>Tambah Tabungan</flux:button>
+            <div class="flex items-center gap-2">
+                @if(auth()->user()?->isAdmin())
+                    <flux:button variant="outline" icon="cog-6-tooth" href="{{ route('admin.pengaturan.index') }}" wire:navigate>Pengaturan Potongan</flux:button>
+                @endif
+                <flux:button variant="primary" href="{{ route('admin.tabungan.create') }}" wire:navigate>Tambah Tabungan</flux:button>
+            </div>
         </div>
     </x-slot>
 

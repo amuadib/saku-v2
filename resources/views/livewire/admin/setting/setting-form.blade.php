@@ -10,17 +10,161 @@
         </div>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <!-- Pengaturan Aplikasi -->
-        <div class="bg-white dark:bg-white/10 p-6 rounded-xl border border-gray-200 dark:border-white/10 shadow-sm backdrop-blur-md">
-            <h2 class="text-lg font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-                <flux:icon name="cog-8-tooth" class="size-5 text-gray-400 dark:text-zinc-400" />
-                Informasi Aplikasi
-            </h2>
-            <div class="space-y-4">
-                <flux:input wire:model="app_nama" label="Nama Aplikasi" placeholder="Masukkan nama aplikasi" />
-                <flux:input wire:model="app_singkatan" label="Singkatan Aplikasi" placeholder="Misal: SAKU" />
-                <flux:textarea wire:model="app_keterangan" label="Keterangan Lengkap" placeholder="Deskripsi aplikasi..." rows="3" />
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+        <div class="space-y-6">
+            <!-- Pengaturan Aplikasi -->
+            <div class="bg-white dark:bg-white/10 p-6 rounded-xl border border-gray-200 dark:border-white/10 shadow-sm backdrop-blur-md">
+                <h2 class="text-lg font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+                    <flux:icon name="cog-8-tooth" class="size-5 text-gray-400 dark:text-zinc-400" />
+                    Informasi Aplikasi
+                </h2>
+                <div class="space-y-4">
+                    <flux:input wire:model="app_nama" label="Nama Aplikasi" placeholder="Masukkan nama aplikasi" />
+                    <flux:input wire:model="app_singkatan" label="Singkatan Aplikasi" placeholder="Misal: SAKU" />
+                    <flux:textarea wire:model="app_keterangan" label="Keterangan Lengkap" placeholder="Deskripsi aplikasi..." rows="3" />
+                </div>
+            </div>
+
+            <!-- Pengaturan Potongan Admin Tabungan (Per Lembaga) -->
+            <div class="bg-white dark:bg-white/10 p-6 rounded-xl border border-gray-200 dark:border-white/10 shadow-sm backdrop-blur-md space-y-5">
+                <div>
+                    <h2 class="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                        <flux:icon name="banknotes" class="size-5 text-emerald-500" />
+                        Administrasi Tabungan Tahunan (Per Lembaga)
+                    </h2>
+                    <p class="text-xs text-gray-500 dark:text-zinc-400 mt-0.5">
+                        Atur nominal potongan, kas penampung, dan jadwal eksekusi secara terpisah untuk tiap lembaga. Nonaktifkan lembaga yang tidak memiliki kas penampung potongan.
+                    </p>
+                </div>
+
+                <div class="space-y-4">
+                    @foreach($potongan_per_lembaga as $lembagaId => $cfgLembaga)
+                        @php
+                            $namaLembaga = $lembaga_items[$lembagaId]['nama'] ?? ('Lembaga #'.$lembagaId);
+                            $isAktifLembaga = ! empty($cfgLembaga['aktif']);
+                            $lembagaSelesaiMap = is_array($statusTahunIni['lembaga_selesai'] ?? null) ? $statusTahunIni['lembaga_selesai'] : null;
+                            $sudahLembagaIni = $lembagaSelesaiMap !== null
+                                ? (isset($lembagaSelesaiMap[$lembagaId]) || isset($lembagaSelesaiMap[(string) $lembagaId]))
+                                : ($statusTahunIni !== null);
+                            $isRolledBack = ($statusTahunIni['status'] ?? '') === 'rolled_back_already_processed';
+                            $kasMilikLembaga = $kasList->filter(fn ($k) => (int) $k->lembaga_id === (int) $lembagaId);
+                            $kasLainnya = $kasList->filter(fn ($k) => (int) $k->lembaga_id !== (int) $lembagaId);
+                        @endphp
+
+                        <div wire:key="potongan-lembaga-{{ $lembagaId }}" class="rounded-xl border {{ $isAktifLembaga ? 'border-emerald-200 dark:border-emerald-800/60 bg-white dark:bg-zinc-900/70' : 'border-gray-200/80 dark:border-white/10 bg-gray-50/80 dark:bg-zinc-900/40' }} p-4 space-y-4 transition">
+                            <div class="flex items-start justify-between gap-3 flex-wrap">
+                                <div>
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-gray-200 text-gray-800 dark:bg-zinc-700 dark:text-zinc-200">
+                                            #{{ $lembagaId }}
+                                        </span>
+                                        <span class="font-bold text-sm text-gray-900 dark:text-white">{{ $namaLembaga }}</span>
+                                        @if(!$isAktifLembaga)
+                                            <flux:badge color="zinc" size="sm">Nonaktif</flux:badge>
+                                        @elseif($sudahLembagaIni)
+                                            <flux:badge color="{{ $isRolledBack ? 'amber' : 'emerald' }}" size="sm">
+                                                {{ $isRolledBack ? $tahunBerjalan.' Selesai (Rollback)' : $tahunBerjalan.' Sudah Diproses' }}
+                                            </flux:badge>
+                                        @else
+                                            <flux:badge color="sky" size="sm">{{ $tahunBerjalan }} Belum Diproses</flux:badge>
+                                        @endif
+                                    </div>
+                                    @if($sudahLembagaIni && !empty($lembagaSelesaiMap[(string) $lembagaId]['tanggal_eksekusi']))
+                                        <div class="text-[11px] text-gray-500 dark:text-zinc-400 mt-1">
+                                            Diproses: {{ $lembagaSelesaiMap[(string) $lembagaId]['tanggal_eksekusi'] }} ({{ $lembagaSelesaiMap[(string) $lembagaId]['total_rekening'] ?? 0 }} rek)
+                                        </div>
+                                    @endif
+                                </div>
+
+                                <flux:checkbox wire:model.live="potongan_per_lembaga.{{ $lembagaId }}.aktif" label="Aktifkan" />
+                            </div>
+
+                            @if($isAktifLembaga)
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-gray-100 dark:border-white/10">
+                                    <flux:field class="sm:col-span-2">
+                                        <flux:label>Kas Penampung Potongan <span class="text-red-500">*</span></flux:label>
+                                        <flux:select wire:model="potongan_per_lembaga.{{ $lembagaId }}.kas_admin_id">
+                                            <flux:select.option value="">-- Pilih Kas Penampung --</flux:select.option>
+                                            @foreach($kasMilikLembaga as $kas)
+                                                <flux:select.option value="{{ $kas->id }}">
+                                                    {{ $kas->nama }} ({{ $namaLembaga }})
+                                                </flux:select.option>
+                                            @endforeach
+                                            @foreach($kasLainnya as $kas)
+                                                <flux:select.option value="{{ $kas->id }}">
+                                                    {{ $kas->nama }}{{ $kas->lembaga_id ? ' ('.(config('custom.lembaga.'.$kas->lembaga_id.'.nama') ?? 'Lembaga #'.$kas->lembaga_id).')' : '' }}
+                                                </flux:select.option>
+                                            @endforeach
+                                        </flux:select>
+                                        @if($kasMilikLembaga->isEmpty())
+                                            <p class="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
+                                                Lembaga ini belum memiliki kas khusus non-tabungan. Pilih kas lain jika digabung, atau nonaktifkan jika belum ada penampung.
+                                            </p>
+                                        @endif
+                                        <flux:error name="potongan_per_lembaga.{{ $lembagaId }}.kas_admin_id" />
+                                    </flux:field>
+
+                                    <flux:field>
+                                        <flux:label>Nominal Potongan / Tahun (Rp)</flux:label>
+                                        <flux:input type="number" min="1" step="500" wire:model="potongan_per_lembaga.{{ $lembagaId }}.jumlah_per_tahun" />
+                                        <flux:error name="potongan_per_lembaga.{{ $lembagaId }}.jumlah_per_tahun" />
+                                    </flux:field>
+
+                                    <flux:field>
+                                        <flux:label>Saldo Minimal Kena Admin (Rp)</flux:label>
+                                        <flux:input type="number" min="0" step="1000" wire:model="potongan_per_lembaga.{{ $lembagaId }}.min_saldo_tidak_kena_admin" />
+                                        <flux:error name="potongan_per_lembaga.{{ $lembagaId }}.min_saldo_tidak_kena_admin" />
+                                    </flux:field>
+
+                                    <flux:field class="sm:col-span-2">
+                                        <flux:label>Mulai Dieksekusi Mulai Bulan</flux:label>
+                                        <flux:select wire:model="potongan_per_lembaga.{{ $lembagaId }}.bulan_eksekusi">
+                                            @foreach($bulanOptions as $bulanAngka => $namaBulan)
+                                                <flux:select.option value="{{ $bulanAngka }}">{{ $namaBulan }} (Bulan ke-{{ $bulanAngka }})</flux:select.option>
+                                            @endforeach
+                                        </flux:select>
+                                        <flux:error name="potongan_per_lembaga.{{ $lembagaId }}.bulan_eksekusi" />
+                                    </flux:field>
+
+                                    @if(!$sudahLembagaIni)
+                                        <div class="sm:col-span-2 flex justify-end pt-1">
+                                            <flux:button
+                                                type="button"
+                                                size="xs"
+                                                variant="outline"
+                                                icon="play"
+                                                wire:click="jalankanPotonganManual({{ $lembagaId }})"
+                                                wire:confirm="Simpan pengaturan dan jalankan pemotongan administrasi tabungan untuk {{ $namaLembaga }} tahun {{ $tahunBerjalan }} sekarang?"
+                                            >
+                                                Jalankan {{ config('custom.lembaga.'.$lembagaId.'.singkatan') ?? 'Lembaga #'.$lembagaId }} Sekarang
+                                            </flux:button>
+                                        </div>
+                                    @endif
+                                </div>
+                            @else
+                                <div class="text-xs text-gray-500 dark:text-zinc-400">
+                                    Pemotongan administrasi tabungan dinonaktifkan untuk lembaga ini.
+                                </div>
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
+
+                <div class="pt-3 border-t border-gray-200/70 dark:border-white/10 flex items-center justify-end flex-wrap gap-2">
+                    <flux:button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        icon="play"
+                        wire:click="jalankanPotonganManual"
+                        wire:confirm="Simpan pengaturan dan jalankan pemotongan untuk seluruh lembaga aktif yang belum diproses di tahun {{ $tahunBerjalan }}?"
+                    >
+                        Jalankan Semua Lembaga Aktif
+                    </flux:button>
+                    <flux:button type="button" size="sm" variant="primary" wire:click="save">
+                        Simpan Pengaturan
+                    </flux:button>
+                </div>
             </div>
         </div>
 

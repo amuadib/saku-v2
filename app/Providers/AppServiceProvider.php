@@ -38,7 +38,7 @@ class AppServiceProvider extends ServiceProvider
 
                 foreach ($dbSettings as $key => $value) {
                     if (isset($customConfig[$key]) && is_array($customConfig[$key]) && is_array($value)) {
-                        $customConfig[$key] = array_replace_recursive($customConfig[$key], $value);
+                        $customConfig[$key] = $this->mergeConfigRecursively($customConfig[$key], $value);
                     } else {
                         $customConfig[$key] = $value;
                     }
@@ -48,6 +48,30 @@ class AppServiceProvider extends ServiceProvider
         } catch (\Exception $e) {
             // Ignore if DB is not ready during migrations
         }
+    }
+
+    /**
+     * Merge associative config arrays recursively while replacing sequential lists wholesale.
+     *
+     * @param  array<mixed>  $base
+     * @param  array<mixed>  $override
+     * @return array<mixed>
+     */
+    protected function mergeConfigRecursively(array $base, array $override): array
+    {
+        if (array_is_list($override)) {
+            return $override;
+        }
+
+        foreach ($override as $key => $value) {
+            if (isset($base[$key]) && is_array($base[$key]) && is_array($value)) {
+                $base[$key] = $this->mergeConfigRecursively($base[$key], $value);
+            } else {
+                $base[$key] = $value;
+            }
+        }
+
+        return $base;
     }
 
     /**

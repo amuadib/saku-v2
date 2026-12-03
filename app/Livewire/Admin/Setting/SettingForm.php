@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Admin\Setting;
 
+use App\Jobs\ProsesAdminTabungan;
+use App\Models\Kas;
 use App\Models\Setting;
 use Flux\Flux;
 use Illuminate\Support\Facades\Cache;
@@ -29,6 +31,13 @@ class SettingForm extends Component
 
     public string $json_text = '';
 
+    /**
+     * Pengaturan potongan admin tabungan per lembaga_id.
+     *
+     * @var array<int|string, array{aktif: bool, kas_admin_id: ?string, jumlah_per_tahun: int, min_saldo_tidak_kena_admin: int, bulan_eksekusi: int}>
+     */
+    public array $potongan_per_lembaga = [];
+
     public function mount()
     {
         $this->app_nama = config('custom.app.nama');
@@ -36,6 +45,63 @@ class SettingForm extends Component
         $this->app_keterangan = config('custom.app.keterangan');
 
         $this->loadLembagaItems();
+        $this->loadTabunganPotonganSetting();
+    }
+
+    public function loadTabunganPotonganSetting(): void
+    {
+        $potongan = config('custom.tabungan.potongan', []);
+        $savedPerLembaga = is_array($potongan['per_lembaga'] ?? null) ? $potongan['per_lembaga'] : [];
+
+        $legacyAktif = (bool) ($potongan['aktif'] ?? true);
+        $legacyIds = array_map('intval', (array) ($potongan['lembaga'] ?? [1, 2]));
+        $legacyKasId = ! empty($potongan['kas_admin_id']) ? (string) $potongan['kas_admin_id'] : null;
+        $legacyJumlah = (int) ($potongan['jumlah_per_tahun'] ?? 10000);
+        $legacyMinSaldo = (int) ($potongan['min_saldo_tidak_kena_admin'] ?? 50000);
+        $legacyBulan = max(1, min(12, (int) ($potongan['bulan_eksekusi'] ?? 1)));
+
+        $lembagas = config('custom.lembaga') ?? [];
+        $rows = [];
+
+        foreach ($lembagas as $id => $lembaga) {
+            $idInt = (int) $id;
+            $saved = $savedPerLembaga[$idInt] ?? ($savedPerLembaga[(string) $idInt] ?? null);
+
+            if (is_array($saved)) {
+                $rows[$idInt] = [
+                    'aktif' => (bool) ($saved['aktif'] ?? false),
+                    'kas_admin_id' => ! empty($saved['kas_admin_id']) ? (string) $saved['kas_admin_id'] : null,
+                    'jumlah_per_tahun' => (int) ($saved['jumlah_per_tahun'] ?? 10000),
+                    'min_saldo_tidak_kena_admin' => (int) ($saved['min_saldo_tidak_kena_admin'] ?? 50000),
+                    'bulan_eksekusi' => max(1, min(12, (int) ($saved['bulan_eksekusi'] ?? 1))),
+                ];
+            } else {
+                $isEnabled = $legacyAktif && in_array($idInt, $legacyIds, true);
+                $rows[$idInt] = [
+                    'aktif' => $isEnabled,
+                    'kas_admin_id' => $isEnabled ? $legacyKasId : null,
+                    'jumlah_per_tahun' => $legacyJumlah,
+                    'min_saldo_tidak_kena_admin' => $legacyMinSaldo,
+                    'bulan_eksekusi' => $legacyBulan,
+                ];
+            }
+        }
+
+        // Pastikan key dari savedPerLembaga yang mungkin tidak ada di custom.lembaga tetap terbawa
+        foreach ($savedPerLembaga as $id => $saved) {
+            $idInt = (int) $id;
+            if (! isset($rows[$idInt]) && is_array($saved)) {
+                $rows[$idInt] = [
+                    'aktif' => (bool) ($saved['aktif'] ?? false),
+                    'kas_admin_id' => ! empty($saved['kas_admin_id']) ? (string) $saved['kas_admin_id'] : null,
+                    'jumlah_per_tahun' => (int) ($saved['jumlah_per_tahun'] ?? 10000),
+                    'min_saldo_tidak_kena_admin' => (int) ($saved['min_saldo_tidak_kena_admin'] ?? 50000),
+                    'bulan_eksekusi' => max(1, min(12, (int) ($saved['bulan_eksekusi'] ?? 1))),
+                ];
+            }
+        }
+
+        $this->potongan_per_lembaga = $rows;
     }
 
     public function loadLembagaItems()
@@ -346,11 +412,32 @@ class SettingForm extends Component
 
     public function save()
     {
-        $this->validate([
+        $rules = [
             'app_nama' => 'required|string',
             'app_singkatan' => 'required|string',
             'app_keterangan' => 'nullable|string',
-        ]);
+            'potongan_per_lembaga' => 'array',
+        ];
+
+        $messages = [];
+
+        foreach ($this->potongan_per_lembaga as $lembagaId => $row) {
+            $isAktif = ! empty($row['aktif']);
+            $lembagaNama = $this->lembaga_items[$lembagaId]['nama'] ?? 'Lembaga #'.$lembagaId;
+
+            $rules["potongan_per_lembaga.{$lembagaId}.aktif"] = 'boolean';
+            $rules["potongan_per_lembaga.{$lembagaId}.kas_admin_id"] = ($isAktif ? 'required|' : 'nullable|').'exists:kas,id';
+            $rules["potongan_per_lembaga.{$lembagaId}.jumlah_per_tahun"] = ($isAktif ? 'required|integer|min:1' : 'nullable|integer|min:0');
+            $rules["potongan_per_lembaga.{$lembagaId}.min_saldo_tidak_kena_admin"] = 'required|integer|min:0';
+            $rules["potongan_per_lembaga.{$lembagaId}.bulan_eksekusi"] = 'required|integer|between:1,12';
+
+            $messages["potongan_per_lembaga.{$lembagaId}.kas_admin_id.required"] = "Kas penampung potongan wajib dipilih untuk {$lembagaNama} karena statusnya aktif.";
+            $messages["potongan_per_lembaga.{$lembagaId}.kas_admin_id.exists"] = "Kas penampung untuk {$lembagaNama} tidak valid.";
+            $messages["potongan_per_lembaga.{$lembagaId}.jumlah_per_tahun.min"] = "Nominal potongan untuk {$lembagaNama} minimal Rp 1 jika diaktifkan.";
+            $messages["potongan_per_lembaga.{$lembagaId}.min_saldo_tidak_kena_admin.min"] = "Saldo minimal untuk {$lembagaNama} tidak boleh negatif.";
+        }
+
+        $this->validate($rules, $messages);
 
         $appConfig = [
             'nama' => $this->app_nama,
@@ -358,24 +445,114 @@ class SettingForm extends Component
             'keterangan' => $this->app_keterangan,
         ];
 
+        $normalizedPerLembaga = [];
+        foreach ($this->potongan_per_lembaga as $lembagaId => $row) {
+            $idInt = (int) $lembagaId;
+            $normalizedPerLembaga[$idInt] = [
+                'aktif' => (bool) ($row['aktif'] ?? false),
+                'kas_admin_id' => ! empty($row['kas_admin_id']) ? (string) $row['kas_admin_id'] : null,
+                'min_saldo_tidak_kena_admin' => (int) ($row['min_saldo_tidak_kena_admin'] ?? 50000),
+                'jumlah_per_tahun' => (int) ($row['jumlah_per_tahun'] ?? 0),
+                'bulan_eksekusi' => max(1, min(12, (int) ($row['bulan_eksekusi'] ?? 1))),
+            ];
+        }
+
+        $tabunganConfig = [
+            'potongan' => [
+                'aktif' => collect($normalizedPerLembaga)->contains('aktif', true),
+                'per_lembaga' => $normalizedPerLembaga,
+            ],
+        ];
+
         Setting::updateOrCreate(
             ['key' => 'app'],
             ['payload' => $appConfig]
         );
 
-        Cache::forget('custom_settings');
+        Setting::updateOrCreate(
+            ['key' => 'tabungan'],
+            ['payload' => $tabunganConfig]
+        );
 
-        // Perbarui config custom app di runtime
+        Cache::forget('custom_settings');
+        Cache::forget('tabungan_admin_checked_'.date('Y'));
+
+        // Perbarui config custom di runtime
         $customConfig = config('custom', []);
         $customConfig['app'] = $appConfig;
+        $customConfig['tabungan']['potongan'] = array_merge(
+            $customConfig['tabungan']['potongan'] ?? [],
+            $tabunganConfig['potongan']
+        );
         config(['custom' => $customConfig]);
 
-        Flux::toast('Pengaturan aplikasi berhasil disimpan');
+        Flux::toast('Pengaturan aplikasi dan potongan tabungan per lembaga berhasil disimpan.');
+    }
+
+    public function jalankanPotonganManual(?int $lembagaId = null): void
+    {
+        if (! auth()->user()?->isAdmin()) {
+            abort(403);
+        }
+
+        $this->save();
+
+        $tahun = (int) date('Y');
+        $job = new ProsesAdminTabungan(
+            user_id: (string) auth()->id(),
+            tahun: $tahun,
+            force: false,
+            lembaga_id: $lembagaId
+        );
+
+        $eligible = $job->getEligibleLembagaIds($tahun, false);
+        if ($lembagaId !== null) {
+            $eligible = in_array($lembagaId, $eligible, true) ? [$lembagaId] : [];
+        }
+
+        if (empty($eligible)) {
+            Flux::toast("Tidak ada lembaga yang siap dipotong saat ini untuk tahun {$tahun} (sudah diproses, nonaktif, atau belum masuk bulan eksekusi).", variant: 'info');
+
+            return;
+        }
+
+        dispatch_sync($job);
+        Flux::toast("Proses pemotongan administrasi tabungan tahun {$tahun} selesai dijalankan.");
     }
 
     #[Layout('layouts.app')]
     public function render()
     {
-        return view('livewire.admin.setting.setting-form');
+        $tahunBerjalan = (int) date('Y');
+        $statusTahunIni = Setting::where('key', 'tabungan_admin_'.$tahunBerjalan)->first()?->payload;
+        $kasList = Kas::query()
+            ->where('tabungan', false)
+            ->orderBy('lembaga_id')
+            ->orderBy('nama')
+            ->get(['id', 'nama', 'lembaga_id']);
+
+        if ($kasList->isEmpty()) {
+            $kasList = Kas::query()->orderBy('lembaga_id')->orderBy('nama')->get(['id', 'nama', 'lembaga_id']);
+        }
+
+        return view('livewire.admin.setting.setting-form', [
+            'kasList' => $kasList,
+            'tahunBerjalan' => $tahunBerjalan,
+            'statusTahunIni' => is_array($statusTahunIni) ? $statusTahunIni : null,
+            'bulanOptions' => [
+                1 => 'Januari',
+                2 => 'Februari',
+                3 => 'Maret',
+                4 => 'April',
+                5 => 'Mei',
+                6 => 'Juni',
+                7 => 'Juli',
+                8 => 'Agustus',
+                9 => 'September',
+                10 => 'Oktober',
+                11 => 'November',
+                12 => 'Desember',
+            ],
+        ]);
     }
 }

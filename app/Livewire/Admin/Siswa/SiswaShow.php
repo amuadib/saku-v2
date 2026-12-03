@@ -243,12 +243,14 @@ class SiswaShow extends Component
                     ],
                     'tagihan.bayar_banyak'
                 );
-                WhatsappService::kirimWa(
-                    nama: $this->siswa->nama,
-                    nomor: $this->siswa->telepon,
-                    pesan: $pesan,
-                    sessionId: WhatsappService::getSessionId($this->siswa)
-                );
+                if ($pesan !== '') {
+                    WhatsappService::kirimWa(
+                        nama: $this->siswa->nama,
+                        nomor: $this->siswa->telepon,
+                        pesan: $pesan,
+                        sessionId: WhatsappService::getSessionId($this->siswa)
+                    );
+                }
             }
         }
 

@@ -200,14 +200,18 @@ class SiswaList extends Component
                 continue;
             }
             $nomor = env('APP_ENV') == 'local' ? config('whatsapp.WHATSAPP_TEST_NUMBER') : ''.$s->telepon;
+            $teksPesan = WhatsappService::prosesPesan(
+                siswa: $s,
+                data: [],
+                jenis: 'link.resend'
+            );
+            if ($teksPesan === '') {
+                continue;
+            }
             $pesan[] = [
                 'name' => $s->nama,
                 'number' => $nomor,
-                'message' => WhatsappService::prosesPesan(
-                    siswa: $s,
-                    data: [],
-                    jenis: 'link.resend'
-                ),
+                'message' => $teksPesan,
                 'sessionId' => WhatsappService::getSessionId($s),
             ];
         }
@@ -248,7 +252,7 @@ class SiswaList extends Component
             if (empty($s->telepon)) {
                 continue;
             }
-            $nomor = env('APP_ENV') == 'local' ? config('custom.whatsapp.test_number') : ''.$s->telepon;
+            $nomor = env('APP_ENV') == 'local' ? config('whatsapp.WHATSAPP_TEST_NUMBER') : ''.$s->telepon;
             $rincian = '';
             $no = 1;
             $total = 0;

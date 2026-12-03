@@ -37,6 +37,8 @@ use App\Livewire\Admin\Transaksi\TransaksiForm;
 use App\Livewire\Admin\Transaksi\TransaksiList;
 use App\Livewire\Admin\User\UserForm;
 use App\Livewire\Admin\User\UserList;
+use App\Livewire\Admin\WaTemplate\WaTemplateForm;
+use App\Livewire\Admin\WaTemplate\WaTemplateList;
 use App\Livewire\Siswa\Chat;
 use App\Livewire\Siswa\Informasi;
 use App\Livewire\Siswa\KartuSiswa;
@@ -205,6 +207,11 @@ Route::middleware(['auth', 'verified'])->prefix('admin')->name('admin.')->group(
     Route::get('/informasi', AdminInformasiList::class)->name('informasi.index');
     Route::get('/informasi/create', AdminInformasiForm::class)->name('informasi.create');
     Route::get('/informasi/{informasi}/edit', AdminInformasiForm::class)->name('informasi.edit');
+
+    // Template Pesan WhatsApp CRUD
+    Route::get('/wa-template', WaTemplateList::class)->name('wa-template.index');
+    Route::get('/wa-template/create', WaTemplateForm::class)->name('wa-template.create');
+    Route::get('/wa-template/{waTemplate}/edit', WaTemplateForm::class)->name('wa-template.edit');
 
     // Penjualan CRUD
     Route::get('/penjualan', PenjualanList::class)->name('penjualan.index');

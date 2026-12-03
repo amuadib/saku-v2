@@ -250,7 +250,15 @@
                                         $sisaNominal = $tagihan->jumlah - ($tagihan->bayar ?? 0);
                                         $namaSiswa = $tagihan->siswa?->nama ?? 'Siswa';
                                         $namaKas = $tagihan->kas?->nama ?? 'Tagihan';
-                                        $pesanWa = "Halo {$namaSiswa}, informasi tagihan {$namaKas} sebesar Rp " . number_format($sisaNominal, 0, ',', '.') . " " . ($tagihan->isLunas() ? 'telah LUNAS. Terima kasih.' : 'menunggu pembayaran. Terima kasih.');
+                                        $pesanWa = \App\Services\WhatsappService::prosesPesan(
+                                            $tagihan->siswa,
+                                            [
+                                                'tagihan.keterangan' => trim($namaKas.' '.$tagihan->keterangan),
+                                                'tagihan.jumlah' => 'Rp '.number_format($sisaNominal, 0, ',', '.'),
+                                                'tagihan.status' => $tagihan->isLunas() ? 'LUNAS' : 'Menunggu Pembayaran',
+                                            ],
+                                            'tagihan.info'
+                                        ) ?: "Halo {$namaSiswa}, informasi tagihan {$namaKas} sebesar Rp ".number_format($sisaNominal, 0, ',', '.')." ".($tagihan->isLunas() ? 'telah LUNAS. Terima kasih.' : 'menunggu pembayaran. Terima kasih.');
                                         $waUrl = 'https://api.whatsapp.com/send?phone=' . $cleanPhone . '&text=' . rawurlencode($pesanWa);
                                     @endphp
                                     <a

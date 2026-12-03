@@ -1,10 +1,13 @@
 <div>
-    <div class="mb-6 flex justify-between items-center">
+    <div class="mb-6 flex justify-between items-center flex-wrap gap-3">
         <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Pengaturan Sistem</h1>
             <p class="text-sm text-gray-500 dark:text-zinc-400">Ubah konfigurasi aplikasi dan lembaga</p>
         </div>
-        <flux:button wire:click="save" variant="primary">Simpan Pengaturan</flux:button>
+        <div class="flex items-center gap-2">
+            <flux:button href="{{ route('admin.wa-template.index') }}" variant="outline" icon="chat-bubble-left-right" wire:navigate>Template WA</flux:button>
+            <flux:button wire:click="save" variant="primary">Simpan Pengaturan</flux:button>
+        </div>
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">

@@ -99,12 +99,14 @@ class TagihanList extends Component
                     ],
                     'tagihan.bayar'
                 );
-                WhatsappService::kirimWa(
-                    nama: $tagihan->siswa->nama,
-                    nomor: $tagihan->siswa->telepon,
-                    pesan: $pesan,
-                    sessionId: WhatsappService::getSessionId($tagihan->siswa)
-                );
+                if ($pesan !== '') {
+                    WhatsappService::kirimWa(
+                        nama: $tagihan->siswa->nama,
+                        nomor: $tagihan->siswa->telepon,
+                        pesan: $pesan,
+                        sessionId: WhatsappService::getSessionId($tagihan->siswa)
+                    );
+                }
             }
         }
 

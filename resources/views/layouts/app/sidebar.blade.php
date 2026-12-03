@@ -105,6 +105,9 @@
                     @can('viewAny', \App\Models\Informasi::class)
                         <flux:sidebar.item icon="newspaper" :href="route('admin.informasi.index')" :current="request()->routeIs('admin.informasi.*')" wire:navigate>{{ __('Informasi') }}</flux:sidebar.item>
                     @endcan
+                    @can('viewAny', \App\Models\WaTemplate::class)
+                        <flux:sidebar.item icon="chat-bubble-left-right" :href="route('admin.wa-template.index')" :current="request()->routeIs('admin.wa-template.*')" wire:navigate>{{ __('Template WA') }}</flux:sidebar.item>
+                    @endcan
                     {{-- <flux:sidebar.item icon="chat-bubble-left-ellipsis" :href="route('admin.pengaduan.index')" :current="request()->routeIs('admin.pengaduan.*')" wire:navigate>{{ __('Pengaduan') }}</flux:sidebar.item> --}}
                 </flux:sidebar.group>
 

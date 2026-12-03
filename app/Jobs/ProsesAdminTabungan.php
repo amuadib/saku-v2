@@ -119,11 +119,12 @@ class ProsesAdminTabungan implements ShouldQueue
             // Kirim pesan WA HANYA jika ada tabungan yang kena potongan
             if ($tabunganTidakKenaAdmin !== $no) {
                 $nomorTujuan = env('APP_ENV') === 'local' ? env('WHATSAPP_TEST_NUMBER') : (string) $s->telepon;
-                if (! empty($nomorTujuan)) {
+                $teksPesan = $this->generatePesan($s, $rincian, $totalTabungan, $potongan);
+                if (! empty($nomorTujuan) && $teksPesan !== '') {
                     $pesan[] = [
                         'name' => $s->nama,
                         'number' => $nomorTujuan,
-                        'message' => $this->generatePesan($s, $rincian, $totalTabungan, $potongan),
+                        'message' => $teksPesan,
                         'sessionId' => WhatsappService::getSessionId($s),
                     ];
                 }
@@ -268,8 +269,8 @@ class ProsesAdminTabungan implements ShouldQueue
         return WhatsappService::prosesPesan(
             siswa: $s,
             data: [
-                'lembaga' => config('custom.lembaga.'.$s->lembaga_id),
-                'kontak.nama' => config('custom.kontak_lembaga.'.$s->lembaga_id.'.kontak'),
+                'lembaga' => config('custom.lembaga.'.$s->lembaga_id.'.nama'),
+                'kontak.nama' => config('custom.lembaga.'.$s->lembaga_id.'.kontak'),
                 'tabungan.potongan' => 'Rp '.number_format($jumlah_potongan, 0, ',', '.'),
                 'tabungan.rincian' => $rincian_tabungan,
                 'tabungan.total' => 'Rp '.number_format($total_tabungan, 0, ',', '.'),

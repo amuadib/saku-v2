@@ -1,35 +1,42 @@
 <div>
-    <x-slot name="header">
-        <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div class="flex items-center gap-4">
-                <flux:button variant="ghost" size="sm" icon="arrow-left" href="{{ route('admin.tagihan.index') }}" wire:navigate />
-                <div>
-                    <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
-                        Rekap Tagihan Siswa
-                    </h2>
-                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                        Daftar siswa yang memiliki tanggungan tagihan dan pengiriman rekap ke WhatsApp.
-                    </p>
-                </div>
-            </div>
-            <div class="flex items-center gap-2">
-                @if ($siswaList->total() > 0)
-                    <flux:button
-                        variant="primary"
-                        icon="paper-airplane"
-                        wire:click="kirimSemuaWa"
-                        wire:confirm="Kirimkan rekap tagihan via WhatsApp ke seluruh siswa berhutang pada filter ini?"
-                        class="!bg-emerald-600 hover:!bg-emerald-700 !text-white"
-                    >
-                        Kirim WA Semua ({{ $siswaList->total() }})
-                    </flux:button>
-                @endif
-                <flux:button variant="ghost" href="{{ route('admin.tagihan.index') }}" wire:navigate icon="arrow-left">
-                    Kembali
-                </flux:button>
+    <x-slot name="title">Rekap Tagihan Siswa</x-slot>
+
+    <div class="mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+            <flux:button variant="ghost" size="sm" icon="arrow-left" href="{{ route('admin.tagihan.index') }}" wire:navigate />
+            <div>
+                <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
+                    Rekap Tagihan Siswa
+                </h2>
+                <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                    Daftar siswa yang memiliki tanggungan tagihan dan pengiriman rekap ke WhatsApp.
+                </p>
             </div>
         </div>
-    </x-slot>
+        <div class="flex flex-wrap items-center gap-2">
+            <flux:button
+                variant="outline"
+                icon="funnel"
+                wire:click="openKirimTertentuModal"
+            >
+                Kirim Tagihan Tertentu
+            </flux:button>
+            @if ($siswaList->total() > 0)
+                <flux:button
+                    variant="primary"
+                    icon="paper-airplane"
+                    wire:click="kirimSemuaWa"
+                    wire:confirm="Kirimkan rekap tagihan via WhatsApp ke seluruh siswa berhutang pada filter ini?"
+                    class="!bg-emerald-600 hover:!bg-emerald-700 !text-white"
+                >
+                    Kirim WA Semua ({{ $siswaList->total() }})
+                </flux:button>
+            @endif
+            <flux:button variant="ghost" href="{{ route('admin.tagihan.index') }}" wire:navigate icon="arrow-left">
+                Kembali
+            </flux:button>
+        </div>
+    </div>
 
     <!-- Summary Stats (Mobile Carousel & Desktop Grid) -->
     <x-stat-carousel :cols="2">
@@ -300,5 +307,116 @@
 
         </div>
     </div>
+
+    <!-- Modal Kirim Tagihan Tertentu -->
+    <flux:modal name="kirim-tertentu-modal" wire:model="showKirimTertentuModal" class="md:w-[580px] space-y-5">
+        <div>
+            <flux:heading size="lg">Kirim Tagihan Tertentu</flux:heading>
+            <flux:subheading>Pilih sasaran lembaga, status siswa, dan daftar kelas untuk mengirimkan rekap tagihan via WhatsApp.</flux:subheading>
+        </div>
+
+        <div class="space-y-4">
+            <!-- 1. Pilihan Lembaga -->
+            <flux:field>
+                <flux:label>1. Lembaga</flux:label>
+                <flux:select wire:model.live="filterLembaga" :disabled="$isNonAdmin">
+                    @if (! $isNonAdmin)
+                        <flux:select.option value="">-- Semua Lembaga --</flux:select.option>
+                    @endif
+                    @foreach ($lembagaOptions as $lembagaId => $lembagaData)
+                        <flux:select.option value="{{ $lembagaId }}">
+                            {{ $lembagaData['nama'] ?? ('Lembaga #'.$lembagaId) }}
+                        </flux:select.option>
+                    @endforeach
+                </flux:select>
+            </flux:field>
+
+            <!-- 2. Pilihan Status Siswa -->
+            <flux:field>
+                <flux:label>2. Status Siswa</flux:label>
+                <flux:select wire:model.live="filterStatus">
+                    <flux:select.option value="">-- Semua Status Siswa --</flux:select.option>
+                    @foreach ($statusOptions as $statusId => $statusLabel)
+                        <flux:select.option value="{{ $statusId }}">{{ $statusLabel }}</flux:select.option>
+                    @endforeach
+                </flux:select>
+            </flux:field>
+
+            <!-- 3. Checklist Kelas (Sesuai Lembaga Terpilih) -->
+            <div>
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <flux:label>3. Checklist Kelas</flux:label>
+                    @if ($filterLembaga !== '' && $kelasOptions->isNotEmpty())
+                        <div class="flex items-center gap-2 text-xs">
+                            <button type="button" wire:click="pilihSemuaKelas" class="text-emerald-600 hover:text-emerald-700 font-semibold cursor-pointer">
+                                Pilih Semua
+                            </button>
+                            <span class="text-zinc-300 dark:text-zinc-700">|</span>
+                            <button type="button" wire:click="kosongkanKelas" class="text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 font-medium cursor-pointer">
+                                Kosongkan
+                            </button>
+                        </div>
+                    @endif
+                </div>
+
+                @if ($filterLembaga === '')
+                    <div class="p-3.5 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/50 text-xs text-zinc-500 dark:text-zinc-400">
+                        Pilih salah satu <strong>Lembaga</strong> terlebih dahulu untuk menampilkan daftar kelasnya. Jika tidak dipilih, semua kelas pada semua lembaga akan disertakan.
+                    </div>
+                @elseif ($kelasOptions->isEmpty())
+                    <div class="p-3.5 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/50 text-xs text-zinc-500 dark:text-zinc-400">
+                        Tidak ditemukan data kelas pada lembaga ini. Pengiriman tetap dapat dilakukan untuk seluruh siswa sesuai lembaga dan status terpilih.
+                    </div>
+                @else
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-52 overflow-y-auto p-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-900/50">
+                        @foreach ($kelasOptions as $kelas)
+                            <label wire:key="kelas-chk-{{ $kelas->id }}" class="flex items-center gap-2 p-2 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700 cursor-pointer hover:border-emerald-400 transition text-xs text-zinc-800 dark:text-zinc-200">
+                                <input
+                                    type="checkbox"
+                                    value="{{ $kelas->id }}"
+                                    wire:model.live="selectedKelas"
+                                    class="rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
+                                />
+                                <span class="font-medium truncate">{{ $kelas->nama }}</span>
+                            </label>
+                        @endforeach
+                    </div>
+                    <p class="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1.5">
+                        Kosongkan centang kelas apabila ingin mengirim ke <strong>semua kelas</strong> pada lembaga terpilih ({{ count($selectedKelas) }} kelas dicentang).
+                    </p>
+                @endif
+            </div>
+
+            <!-- Ringkasan Target Pengiriman -->
+            <div class="p-3.5 rounded-xl border {{ $targetSiswaCount > 0 ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-800/60 dark:bg-emerald-950/30' : 'border-amber-200 bg-amber-50/70 dark:border-amber-800/60 dark:bg-amber-950/30' }} text-xs space-y-1">
+                <div class="font-semibold {{ $targetSiswaCount > 0 ? 'text-emerald-800 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-300' }}">
+                    Target Pengiriman: {{ $targetSiswaCount }} siswa berhutang dengan nomor WhatsApp valid.
+                </div>
+                @if ($targetTanpaWaCount > 0)
+                    <div class="text-zinc-600 dark:text-zinc-400">
+                        Catatan: {{ $targetTanpaWaCount }} siswa berhutang lainnya tidak memiliki nomor WhatsApp sehingga akan dilewati.
+                    </div>
+                @endif
+            </div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+            <flux:modal.close>
+                <flux:button variant="ghost">Batal</flux:button>
+            </flux:modal.close>
+            <flux:button
+                wire:click="kirimTagihanTertentu"
+                wire:confirm="Kirimkan rekap tagihan via WhatsApp ke {{ $targetSiswaCount }} siswa sesuai pilihan di atas?"
+                variant="primary"
+                icon="paper-airplane"
+                class="!bg-emerald-600 hover:!bg-emerald-700 !text-white"
+                :disabled="$targetSiswaCount === 0"
+                wire:loading.attr="disabled"
+            >
+                <span wire:loading.remove wire:target="kirimTagihanTertentu">Kirim Tagihan ({{ $targetSiswaCount }})</span>
+                <span wire:loading wire:target="kirimTagihanTertentu">Mengirim...</span>
+            </flux:button>
+        </div>
+    </flux:modal>
 </div>
 

@@ -9,6 +9,8 @@ use App\Models\Tagihan;
 use App\Services\WhatsappService;
 use Flux;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -26,9 +28,52 @@ class TagihanRekap extends Component
 
     public int $perPage = 25;
 
+    public bool $showKirimTertentuModal = false;
+
+    public string $filterLembaga = '';
+
+    public string $filterStatus = '';
+
+    /** @var array<int, string> */
+    public array $selectedKelas = [];
+
     public function mount(): void
     {
         Gate::authorize('viewAny', Tagihan::class);
+
+        $user = auth()->user();
+        if ($user && ! $user->isAdmin()) {
+            $this->filterLembaga = (string) ($user->authable->lembaga_id ?? '');
+        }
+    }
+
+    public function openKirimTertentuModal(): void
+    {
+        $user = auth()->user();
+        if ($user && ! $user->isAdmin()) {
+            $this->filterLembaga = (string) ($user->authable->lembaga_id ?? '');
+        }
+
+        $this->selectedKelas = [];
+        $this->showKirimTertentuModal = true;
+    }
+
+    public function updatedFilterLembaga(): void
+    {
+        $this->selectedKelas = [];
+    }
+
+    public function pilihSemuaKelas(): void
+    {
+        $this->selectedKelas = $this->getAvailableKelasForSelectedLembaga()
+            ->pluck('id')
+            ->map(fn ($id): string => (string) $id)
+            ->all();
+    }
+
+    public function kosongkanKelas(): void
+    {
+        $this->selectedKelas = [];
     }
 
     public function updatingSearch(): void
@@ -131,21 +176,11 @@ class TagihanRekap extends Component
         $isNonAdmin = $user && ! $user->isAdmin();
         $userLembagaId = $isNonAdmin ? ($user->authable->lembaga_id ?? null) : null;
 
-        $siswas = Siswa::query()
-            ->when($userLembagaId, fn ($q) => $q->where('lembaga_id', $userLembagaId))
-            ->whereNotNull('telepon')
-            ->where('telepon', '!=', '')
-            ->whereHas('tagihan', function ($q): void {
-                $q->where(function ($sub): void {
-                    $sub->whereNull('bayar')->orWhereColumn('bayar', '<', 'jumlah');
-                });
-            })
-            ->when($this->search, function ($q): void {
-                $q->where(function ($sub): void {
-                    $sub->where('nama', 'like', '%'.$this->search.'%')
-                        ->orWhere('nis', 'like', '%'.$this->search.'%');
-                });
-            })
+        $siswas = $this->buildUnpaidSiswaQuery(
+            lembagaId: $userLembagaId ? (int) $userLembagaId : null,
+            search: $this->search,
+            onlyWithPhone: true
+        )
             ->with(['kelas', 'tagihan' => function ($q): void {
                 $q->where(function ($sub): void {
                     $sub->whereNull('bayar')->orWhereColumn('bayar', '<', 'jumlah');
@@ -153,7 +188,108 @@ class TagihanRekap extends Component
             }])
             ->get();
 
+        $pesanList = $this->buildPesanRekapList($siswas);
+
+        if (empty($pesanList)) {
+            Flux::toast('Tidak ada siswa dengan tagihan dan nomor WhatsApp valid.', variant: 'warning');
+
+            return;
+        }
+
+        $res = WhatsappService::kirimWa(kumpulan_pesan: $pesanList);
+        if (($res['status'] ?? '') === 'success') {
+            Flux::toast('Rekap tagihan berhasil dikirimkan ke '.count($pesanList).' siswa.', variant: 'success');
+        } else {
+            Flux::toast('Gagal mengirim massal: '.($res['message'] ?? 'Periksa konfigurasi WhatsApp API'), variant: 'danger');
+        }
+    }
+
+    public function kirimTagihanTertentu(): void
+    {
+        $user = auth()->user();
+        $isNonAdmin = $user && ! $user->isAdmin();
+        $userLembagaId = $isNonAdmin ? ($user->authable->lembaga_id ?? null) : null;
+
+        $lembagaId = $userLembagaId
+            ? (int) $userLembagaId
+            : ($this->filterLembaga !== '' ? (int) $this->filterLembaga : null);
+
+        $status = $this->filterStatus !== '' ? (int) $this->filterStatus : null;
+        $kelasIds = array_values(array_filter(array_map('strval', $this->selectedKelas)));
+
+        $siswas = $this->buildUnpaidSiswaQuery(
+            lembagaId: $lembagaId,
+            status: $status,
+            kelasIds: $kelasIds,
+            onlyWithPhone: true
+        )
+            ->with(['kelas', 'tagihan' => function ($q): void {
+                $q->where(function ($sub): void {
+                    $sub->whereNull('bayar')->orWhereColumn('bayar', '<', 'jumlah');
+                })->with('kas');
+            }])
+            ->get();
+
+        $pesanList = $this->buildPesanRekapList($siswas);
+
+        if (empty($pesanList)) {
+            Flux::toast('Tidak ada siswa berhutang dengan nomor WhatsApp valid sesuai filter yang dipilih.', variant: 'warning');
+
+            return;
+        }
+
+        $res = WhatsappService::kirimWa(kumpulan_pesan: $pesanList);
+        if (($res['status'] ?? '') === 'success') {
+            $this->showKirimTertentuModal = false;
+            $this->selectedKelas = [];
+            Flux::toast('Rekap tagihan berhasil dikirimkan ke '.count($pesanList).' siswa terpilih.', variant: 'success');
+        } else {
+            Flux::toast('Gagal mengirim tagihan tertentu: '.($res['message'] ?? 'Periksa konfigurasi WhatsApp API'), variant: 'danger');
+        }
+    }
+
+    /**
+     * Bangun query dasar siswa yang memiliki sisa tagihan belum lunas.
+     *
+     * @param  array<int, string>  $kelasIds
+     */
+    protected function buildUnpaidSiswaQuery(
+        ?int $lembagaId = null,
+        ?int $status = null,
+        array $kelasIds = [],
+        string $search = '',
+        bool $onlyWithPhone = false
+    ): Builder {
+        return Siswa::query()
+            ->when($lembagaId !== null, fn (Builder $q) => $q->where('lembaga_id', $lembagaId))
+            ->when($status !== null, fn (Builder $q) => $q->where('status', $status))
+            ->when(! empty($kelasIds), fn (Builder $q) => $q->whereIn('kelas_id', $kelasIds))
+            ->when($onlyWithPhone, function (Builder $q): void {
+                $q->whereNotNull('telepon')->where('telepon', '!=', '');
+            })
+            ->whereHas('tagihan', function (Builder $q): void {
+                $q->where(function (Builder $sub): void {
+                    $sub->whereNull('bayar')->orWhereColumn('bayar', '<', 'jumlah');
+                });
+            })
+            ->when($search !== '', function (Builder $q) use ($search): void {
+                $q->where(function (Builder $sub) use ($search): void {
+                    $sub->where('nama', 'like', '%'.$search.'%')
+                        ->orWhere('nis', 'like', '%'.$search.'%');
+                });
+            });
+    }
+
+    /**
+     * Susun array payload pesan WhatsApp dari koleksi siswa berhutang.
+     *
+     * @param  Collection<int, Siswa>  $siswas
+     * @return array<int, array{name: string, number: string, message: string, sessionId: string}>
+     */
+    protected function buildPesanRekapList(Collection $siswas): array
+    {
         $pesanList = [];
+
         foreach ($siswas as $s) {
             $rincian = '';
             $no = 1;
@@ -174,37 +310,68 @@ class TagihanRekap extends Component
                 continue;
             }
 
-            $nomor = env('APP_ENV') == 'local' ? config('whatsapp.WHATSAPP_TEST_NUMBER') : (string) $s->telepon;
+            $message = WhatsappService::prosesPesan(
+                siswa: $s,
+                data: [
+                    'lembaga' => config('custom.lembaga.'.$s->lembaga_id.'.nama'),
+                    'kontak.nama' => config('custom.lembaga.'.$s->lembaga_id.'.kontak'),
+                    'kontak.telp' => config('custom.lembaga.'.$s->lembaga_id.'.telp'),
+                    'tagihan.rincian' => $rincian,
+                    'tagihan.total' => 'Rp '.number_format($total, 0, ',', '.'),
+                ],
+                jenis: $s->status == 3 ? 'tagihan.daftar_alumni' : 'tagihan.daftar'
+            );
+
+            if ($message === '') {
+                continue;
+            }
+
+            $nomor = app()->environment('local')
+                ? (string) config('whatsapp.WHATSAPP_TEST_NUMBER')
+                : (string) $s->telepon;
+
             $pesanList[] = [
                 'name' => $s->nama,
                 'number' => $nomor,
-                'message' => WhatsappService::prosesPesan(
-                    siswa: $s,
-                    data: [
-                        'lembaga' => config('custom.lembaga.'.$s->lembaga_id.'.nama'),
-                        'kontak.nama' => config('custom.lembaga.'.$s->lembaga_id.'.kontak'),
-                        'kontak.telp' => config('custom.lembaga.'.$s->lembaga_id.'.telp'),
-                        'tagihan.rincian' => $rincian,
-                        'tagihan.total' => 'Rp '.number_format($total, 0, ',', '.'),
-                    ],
-                    jenis: $s->status == 3 ? 'tagihan.daftar_alumni' : 'tagihan.daftar'
-                ),
+                'message' => $message,
                 'sessionId' => WhatsappService::getSessionId($s),
             ];
         }
 
-        if (empty($pesanList)) {
-            Flux::toast('Tidak ada siswa dengan tagihan dan nomor WhatsApp valid.', variant: 'warning');
+        return $pesanList;
+    }
 
-            return;
+    /**
+     * Ambil daftar kelas sesuai lembaga terpilih (prioritaskan periode aktif bila tersedia).
+     *
+     * @return Collection<int, Kelas>
+     */
+    protected function getAvailableKelasForSelectedLembaga(): Collection
+    {
+        $user = auth()->user();
+        $isNonAdmin = $user && ! $user->isAdmin();
+        $effectiveLembaga = $isNonAdmin
+            ? ($user->authable->lembaga_id ?? null)
+            : ($this->filterLembaga !== '' ? (int) $this->filterLembaga : null);
+
+        if ($effectiveLembaga === null) {
+            return new Collection;
         }
 
-        $res = WhatsappService::kirimWa(kumpulan_pesan: $pesanList);
-        if (($res['status'] ?? '') === 'success') {
-            Flux::toast('Rekap tagihan berhasil dikirimkan ke '.count($pesanList).' siswa.', variant: 'success');
-        } else {
-            Flux::toast('Gagal mengirim massal: '.($res['message'] ?? 'Periksa konfigurasi WhatsApp API'), variant: 'danger');
+        $activeClasses = Kelas::query()
+            ->where('lembaga_id', $effectiveLembaga)
+            ->whereHas('periode', fn (Builder $q) => $q->where('aktif', true))
+            ->orderBy('nama')
+            ->get();
+
+        if ($activeClasses->isNotEmpty()) {
+            return $activeClasses;
         }
+
+        return Kelas::query()
+            ->where('lembaga_id', $effectiveLembaga)
+            ->orderBy('nama')
+            ->get();
     }
 
     #[Layout('components.admin-layout')]
@@ -289,10 +456,47 @@ class TagihanRekap extends Component
             ->selectRaw('SUM(jumlah - COALESCE(bayar, 0)) as total_sisa')
             ->value('total_sisa') ?? 0;
 
+        $kelasOptions = $this->showKirimTertentuModal
+            ? $this->getAvailableKelasForSelectedLembaga()
+            : new Collection;
+
+        $targetSiswaCount = 0;
+        $targetTanpaWaCount = 0;
+
+        if ($this->showKirimTertentuModal) {
+            $modalLembagaId = $userLembagaId
+                ? (int) $userLembagaId
+                : ($this->filterLembaga !== '' ? (int) $this->filterLembaga : null);
+            $modalStatus = $this->filterStatus !== '' ? (int) $this->filterStatus : null;
+            $modalKelasIds = array_values(array_filter(array_map('strval', $this->selectedKelas)));
+
+            $targetSiswaCount = $this->buildUnpaidSiswaQuery(
+                lembagaId: $modalLembagaId,
+                status: $modalStatus,
+                kelasIds: $modalKelasIds,
+                onlyWithPhone: true
+            )->count();
+
+            $totalMatchingAll = $this->buildUnpaidSiswaQuery(
+                lembagaId: $modalLembagaId,
+                status: $modalStatus,
+                kelasIds: $modalKelasIds,
+                onlyWithPhone: false
+            )->count();
+
+            $targetTanpaWaCount = max(0, $totalMatchingAll - $targetSiswaCount);
+        }
+
         return view('livewire.admin.tagihan.tagihan-rekap', [
             'kasList' => $kasList,
             'siswaList' => $siswaList,
             'grandTotalTunggakan' => (float) $grandTotalTunggakan,
+            'isNonAdmin' => $isNonAdmin,
+            'lembagaOptions' => config('custom.lembaga', []),
+            'statusOptions' => config('custom.siswa.status', []),
+            'kelasOptions' => $kelasOptions,
+            'targetSiswaCount' => $targetSiswaCount,
+            'targetTanpaWaCount' => $targetTanpaWaCount,
         ]);
     }
 }

@@ -1,24 +1,24 @@
 <div>
-    <x-slot name="header">
-        <div class="flex justify-between items-center flex-wrap gap-4">
-            <div>
-                <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
-                    Template Pesan WhatsApp
-                </h2>
-                <p class="text-sm text-gray-500 dark:text-zinc-400">
-                    Kelola format pesan notifikasi otomatis & komponen global (header/footer) untuk WhatsApp
-                </p>
-            </div>
-            <div class="flex items-center gap-2">
-                <flux:button variant="outline" icon="arrow-path" wire:click="syncDefaults" wire:loading.attr="disabled">
-                    Muat Bawaan
-                </flux:button>
-                <flux:button variant="primary" icon="plus" href="{{ route('admin.wa-template.create') }}" wire:navigate>
-                    Buat Template Baru
-                </flux:button>
-            </div>
+    <x-slot name="title">Template Pesan WhatsApp</x-slot>
+
+    <div class="mb-6 flex justify-between items-center flex-wrap gap-4">
+        <div>
+            <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
+                Template Pesan WhatsApp
+            </h2>
+            <p class="text-sm text-gray-500 dark:text-zinc-400">
+                Kelola format pesan notifikasi otomatis & komponen global (header/footer) untuk WhatsApp
+            </p>
         </div>
-    </x-slot>
+        <div class="flex items-center gap-2">
+            <flux:button variant="outline" icon="arrow-path" wire:click="syncDefaults" wire:loading.attr="disabled">
+                Muat Bawaan
+            </flux:button>
+            <flux:button variant="primary" icon="plus" href="{{ route('admin.wa-template.create') }}" wire:navigate>
+                Buat Template Baru
+            </flux:button>
+        </div>
+    </div>
 
     <!-- Summary Cards -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">

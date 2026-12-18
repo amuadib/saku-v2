@@ -1,30 +1,30 @@
 <div>
-    <x-slot name="header">
-        <div class="flex items-center justify-between flex-wrap gap-4">
-            <div class="flex items-center gap-4">
-                <flux:button variant="ghost" size="sm" icon="arrow-left" href="{{ route('admin.wa-template.index') }}" wire:navigate />
-                <div>
-                    <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
-                        {{ $waTemplate && $waTemplate->exists ? 'Edit Template WA: '.$waTemplate->nama : 'Buat Template Pesan WA Baru' }}
-                    </h2>
-                    <p class="text-xs text-gray-500 dark:text-zinc-400">
-                        Gunakan placeholder variabel atau komponen global untuk menyusun pesan WhatsApp yang dinamis
-                    </p>
-                </div>
-            </div>
+    <x-slot name="title">{{ $waTemplate && $waTemplate->exists ? 'Edit Template WA: '.$waTemplate->nama : 'Buat Template Pesan WA Baru' }}</x-slot>
 
-            @if($waTemplate && $waTemplate->exists && $hasDefaultDefinition)
-                <flux:button
-                    variant="outline"
-                    size="sm"
-                    icon="arrow-uturn-left"
-                    wire:click="resetToDefault"
-                >
-                    Muat Isi Bawaan
-                </flux:button>
-            @endif
+    <div class="mb-6 flex items-center justify-between flex-wrap gap-4">
+        <div class="flex items-center gap-4">
+            <flux:button variant="ghost" size="sm" icon="arrow-left" href="{{ route('admin.wa-template.index') }}" wire:navigate />
+            <div>
+                <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
+                    {{ $waTemplate && $waTemplate->exists ? 'Edit Template WA: '.$waTemplate->nama : 'Buat Template Pesan WA Baru' }}
+                </h2>
+                <p class="text-xs text-gray-500 dark:text-zinc-400">
+                    Gunakan placeholder variabel atau komponen global untuk menyusun pesan WhatsApp yang dinamis
+                </p>
+            </div>
         </div>
-    </x-slot>
+
+        @if($waTemplate && $waTemplate->exists && $hasDefaultDefinition)
+            <flux:button
+                variant="outline"
+                size="sm"
+                icon="arrow-uturn-left"
+                wire:click="resetToDefault"
+            >
+                Muat Isi Bawaan
+            </flux:button>
+        @endif
+    </div>
 
     <div
         class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start"
